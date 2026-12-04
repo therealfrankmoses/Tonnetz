@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interactive Tonnetz</title>
+<style>
+:root{--bg:#0e1117;--panel:#161b25;--text:#e6e9ef;--muted:#8b93a7;--accent:#f5b84b;--line:#2a3142}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:18px;margin:0;font-weight:600}
+.sub{font-size:13px;color:var(--muted);margin-top:3px}
+.status{text-align:right;font-size:22px;font-weight:600}
+.status small{display:block;font-size:13px;color:var(--muted);font-weight:400;margin-top:2px}
+main{display:grid;grid-template-columns:1fr 280px;flex:1}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+#stage{display:flex;align-items:center;justify-content:center;padding:8px;background:radial-gradient(circle at center,#161c2a 0%,var(--bg) 70%)}
+svg{width:100%;height:auto;max-height:78vh;user-select:none;overflow:visible}
+.tri{cursor:pointer;transition:fill .15s}
+.tri:hover{stroke:rgba(255,255,255,.5)}
+.node{cursor:pointer}
+aside{border-left:1px solid var(--line);padding:16px;background:var(--panel);display:flex;flex-direction:column;gap:18px;overflow:auto}
+section h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 8px;font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{background:#1f2636;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer;text-align:left}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.4;cursor:default}
+button small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.op{flex:1;min-width:72px;text-align:center}
+.op b{font-size:16px}
+.pad{display:grid;grid-template-columns:repeat(3,72px);gap:6px;justify-content:center}
+.pad button{text-align:center;padding:8px 0}
+.pad .c{visibility:hidden}
+.muted{color:var(--muted);font-size:13px;line-height:1.5}
+kbd{background:#0e1117;border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12px}
+label.tog{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.legend span.sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Interactive Tonnetz</h1>
+    <div class="sub">Click a triangle to hear its triad · click a note to hear it</div>
+  </div>
+  <div class="status"><span id="chordName">—</span><small id="chordNotes"></small></div>
+</header>
+
+<main>
+  <div id="stage">
+    <svg id="lattice" viewBox="0 0 1000 600" xmlns="http://www.w3.org/2000/svg">
+      <g id="scene"></g>
+    </svg>
+  </div>
+
+  <aside>
+    <section>
+      <h2>Neo-Riemannian moves</h2>
+      <div class="row">
+        <button class="op" id="bP"><b>P</b><small>Parallel</small></button>
+        <button class="op" id="bL"><b>L</b><small>Leading-tone</small></button>
+        <button class="op" id="bR"><b>R</b><small>Relative</small></button>
+      </div>
+      <p class="muted" id="moveHelp"><b>P</b> (Parallel) keeps the root and flips major ↔ minor. <b>L</b> (Leading-tone) moves the root a major third: ↗ from a major triad, ↙ from a minor one. <b>R</b> (Relative) moves the root a minor third: ↖ from a major triad, ↘ from a minor one. Keys: <kbd>P</kbd> <kbd>L</kbd> <kbd>R</kbd></p>
+    </section>
+
+    <section>
+      <h2>Lattice steps</h2>
+      <div class="pad">
+        <button id="stepUL" title="Minor third down (−3 semitones)">↖<small>−m3</small></button><span class="c"></span><button id="stepUR" title="Major third up (+4 semitones)">↗<small>+M3</small></button>
+        <button id="stepL" title="Perfect fifth down (−7 semitones)">←<small>−P5</small></button><button id="center">●<small>centre</small></button><button id="stepR" title="Perfect fifth up (+7 semitones)">→<small>+P5</small></button>
+        <button id="stepDL" title="Major third down (−4 semitones)">↙<small>−M3</small></button><span class="c"></span><button id="stepDR" title="Minor third up (+3 semitones)">↘<small>+m3</small></button>
+      </div>
+      <p class="muted" id="stepInfo">Each button moves the selected triad one lattice step and keeps its quality, so a major triad stays major. Arrow keys pan the view.</p>
+    </section>
+
+    <section>
+      <h2>Trail</h2>
+      <div class="row">
+        <button id="playTrail">▶ Play trail</button>
+        <button id="clearTrail">Clear all</button>
+      </div>
+      <p class="muted"><span id="trailCount">0</span> triads visited. Press <kbd>Space</kbd> to arpeggiate the current triad.</p>
+    </section>
+
+    <section>
+      <h2>Options</h2>
+      <div class="row" style="flex-direction:column;gap:10px">
+        <label class="tog"><input type="checkbox" id="flats"> Use flats (E♭ not D♯)</label>
+        <label class="tog"><input type="checkbox" id="audio" checked> Audio on</label>
+        <label class="tog"><input type="checkbox" id="trailOn" checked> Show trail</label>
+        <label class="tog"><input type="checkbox" id="romanOn" checked> Roman numerals</label>
+        <label class="tog">Key <select id="keySel"></select></label>
+      </div>
+    </section>
+
+    <section class="legend">
+      <h2>Reading the lattice</h2>
+      <p class="muted">
+        → and ← are perfect fifths up and down (+7 / −7).<br>
+        ↗ and ↙ are major thirds up and down (+4 / −4).<br>
+        ↘ and ↖ are minor thirds up and down (+3 / −3).<br><br>
+        <span class="sw" style="background:rgba(245,184,75,.45)"></span>Upward triangles are major triads.<br>
+        <span class="sw" style="background:rgba(110,140,190,.45)"></span>Downward triangles are minor triads.
+      </p>
+    </section>
+
+    <section>
+      <h2>Last clicked note</h2>
+      <p class="muted" id="noteInfo">None yet.</p>
+    </section>
+  </aside>
+</main>
+
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+const H = Math.sqrt(3) / 2, S = 62, CX = 500, CY = 300;
+const SHARP = ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+const FLAT  = ['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
+
+const state = {
+  vi: 0, vj: 0,
+  sel: {i:0, j:0, type:'major'},
+  trail: [],
+  flats: false,
+  audio: true,
+  pcHi: null
+};
+
+const mod12 = n => ((n % 12) + 12) % 12;
+// Lattice: i = fifths, j = major thirds. Pitch class = 7i + 4j (mod 12).
+const pc = (i, j) => mod12(7*i + 4*j);
+const noteName = p => (state.flats ? FLAT : SHARP)[p];
+const same = (a, b) => !!(a && b && a.i === b.i && a.j === b.j && a.type === b.type);
+const hue = p => mod12(7*p) * 30; // circle-of-fifths colouring
+
+function triName(t){ return noteName(pc(t.i,t.j)) + (t.type === 'major' ? ' major' : ' minor'); }
+function triNotes(t){
+  const r = pc(t.i,t.j);
+  const ints = t.type === 'major' ? [0,4,7] : [0,3,7];
+  return ints.map(k => noteName(mod12(r + k)));
+}
+function triVerts(t){
+  return t.type === 'major'
+    ? [[t.i,t.j],[t.i+1,t.j],[t.i,t.j+1]]
+    : [[t.i,t.j],[t.i+1,t.j],[t.i+1,t.j-1]];
+}
+function screen(i, j){
+  const di = i - state.vi + (state.dI || 0), dj = j - state.vj + (state.dJ || 0);
+  return [CX + (di + 0.5*dj) * S, CY - dj * H * S];
+}
+function centroid(t){
+  const v = triVerts(t).map(([a,b]) => screen(a,b));
+  return [(v[0][0]+v[1][0]+v[2][0])/3, (v[0][1]+v[1][1]+v[2][1])/3];
+}
+
+// Neo-Riemannian transformations as lattice moves
+function neighbor(t, op){
+  const {i, j, type} = t;
+  if (type === 'major'){
+    if (op === 'P') return {i, j, type:'minor'};
+    if (op === 'L') return {i, j:j+1, type:'minor'};
+    if (op === 'R') return {i:i-1, j:j+1, type:'minor'};
+  } else {
+    if (op === 'P') return {i, j, type:'major'};
+    if (op === 'L') return {i, j:j-1, type:'major'};
+    if (op === 'R') return {i:i+1, j:j-1, type:'major'};
+  }
+}
+
+// Pitch classes in a triad
+function triPcs(t){
+  const r = pc(t.i, t.j);
+  return (t.type === 'major' ? [0,4,7] : [0,3,7]).map(k => mod12(r + k));
+}
+
+// Roman numeral of a triad in the chosen key (uppercase = major, lowercase = minor)
+const ROMAN = ['I','♭II','II','♭III','III','IV','♯IV','V','♭VI','VI','♭VII','VII'];
+function numeral(t){
+  const r = ROMAN[mod12(pc(t.i, t.j) - state.key)];
+  return t.type === 'major' ? r : r.toLowerCase();
+}
+
+// Numeral labels for every triangle that sits inside the view
+function romanLabels(){
+  const out = [];
+  for (let i = state.vi - 10; i <= state.vi + 10; i++){
+    for (let j = state.vj - 6; j <= state.vj + 6; j++){
+      for (const type of ['major','minor']){
+        const t = {i, j, type};
+        const [x, y] = centroid(t);
+        if (x < 20 || x > 980 || y < 20 || y > 580) continue;
+        out.push(el('text', {x, y: y + 4, 'text-anchor':'middle', 'font-size':12,
+          'font-weight':600, fill:'rgba(255,255,255,0.8)', 'pointer-events':'none'}, numeral(t)));
+      }
+    }
+  }
+  return out;
+}
+
+// Slide the drawing from the old view to the new one over a short time
+let animId = null;
+function glideFrom(fi, fj){
+  cancelAnimationFrame(animId);
+  const dI0 = fi - state.vi, dJ0 = fj - state.vj;
+  const t0 = performance.now(), D = 350;
+  const tick = now => {
+    const k = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - k, 3);
+    state.dI = dI0 * (1 - e);
+    state.dJ = dJ0 * (1 - e);
+    render();
+    if (k < 1) animId = requestAnimationFrame(tick);
+  };
+  state.dI = dI0; state.dJ = dJ0;
+  animId = requestAnimationFrame(tick);
+}
+
+// ---------- Audio ----------
+let ac = null;
+function ctx(){
+  if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+  if (ac.state === 'suspended') ac.resume();
+  return ac;
+}
+function tone(midi, start = 0, dur = 1.4, vol = 0.16){
+  if (!state.audio) return;
+  try {
+    const c = ctx();
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'triangle';
+    o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+    const t = c.currentTime + start;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(c.destination);
+    o.start(t); o.stop(t + dur + 0.05);
+  } catch (e) { /* audio unavailable */ }
+}
+function playTriad(t, arp = false){
+  const r = pc(t.i, t.j);
+  const ints = t.type === 'major' ? [0,4,7] : [0,3,7];
+  ints.forEach((k, n) => tone(48 + r + k, arp ? n * 0.16 : 0, 1.8, 0.12));
+}
+
+// ---------- Rendering ----------
+function el(tag, attrs, text){
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function render(){
+  if (state.drawI !== state.vi || state.drawJ !== state.vj){
+    if (state.drawI !== undefined) glideFrom(state.drawI, state.drawJ);
+    state.drawI = state.vi; state.drawJ = state.vj;
+  }
+  const items = [];
+  const RI = 10, RJ = 6;
+
+  // Triangles (triads)
+  for (let i = state.vi - RI; i <= state.vi + RI; i++){
+    for (let j = state.vj - RJ; j <= state.vj + RJ; j++){
+      for (const type of ['major','minor']){
+        const t = {i, j, type};
+        const pts = triVerts(t).map(([a,b]) => screen(a,b).join(',')).join(' ');
+        const sel = same(state.sel, t);
+        const hasHi = state.pcHi !== null && triPcs(t).includes(state.pcHi);
+        const h = hue(pc(i,j));
+        const fill = type === 'major'
+          ? `hsla(${h},85%,68%,${sel ? 0.95 : 0.2})`
+          : `hsla(${h},55%,55%,${sel ? 0.85 : 0.3})`;
+        items.push(el('polygon', {
+          class:'tri', points:pts, fill,
+          stroke: sel ? '#ffffff' : hasHi ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.10)',
+          'stroke-width': sel ? 4 : hasHi ? 2.5 : 1,
+          'data-kind':'tri', 'data-i':i, 'data-j':j, 'data-type':type
+        }));
+      }
+    }
+  }
+
+  if (state.romanOn) items.push(...romanLabels());
+
+  // Trail
+  if (state.showTrail && state.trail.length > 1){
+    const pts = state.trail.map(centroid).map(p => p.join(',')).join(' ');
+    items.push(el('polyline', {points:pts, fill:'none', stroke:'#f5b84b', 'stroke-width':2,
+      'stroke-dasharray':'6 6', opacity:0.7, 'pointer-events':'none'}));
+  }
+  if (state.showTrail) state.trail.forEach((t, n) => {
+    const [x, y] = centroid(t);
+    items.push(el('circle', {cx:x, cy:y, r:4, fill:'#f5b84b',
+      opacity: 0.35 + 0.65*(n+1)/state.trail.length, 'pointer-events':'none'}));
+  });
+
+  // Note nodes
+  for (let i = state.vi - RI; i <= state.vi + RI; i++){
+    for (let j = state.vj - RJ; j <= state.vj + RJ; j++){
+      const [x, y] = screen(i, j);
+      if (x < -20 || x > 1020 || y < -20 || y > 620) continue;
+      const p = pc(i, j);
+      const hi = state.pcHi === p;
+      const dim = state.sel && !triPcs(state.sel).includes(p);
+      const g = el('g', {class:'node', 'data-kind':'node', 'data-i':i, 'data-j':j, opacity: dim ? 0.25 : 1});
+      g.appendChild(el('circle', {cx:x, cy:y, r: hi ? 23 : 17,
+        fill:`hsl(${hue(p)},100%,${hi ? 80 : 52}%)`,
+        stroke: hi ? '#ffffff' : 'rgba(0,0,0,0.35)', 'stroke-width': hi ? 3 : 2}));
+      g.appendChild(el('text', {x, y: y + 5, 'text-anchor':'middle', 'font-size':13,
+        'font-weight':600, fill:'#101216', 'pointer-events':'none'}, noteName(p)));
+      const title = el('title', {}, `${noteName(p)} (pitch class ${p}), fifths ${i}, thirds ${j}`);
+      g.appendChild(title);
+      items.push(g);
+    }
+  }
+
+  document.getElementById('scene').replaceChildren(...items);
+  updateButtons();
+}
+
+function updateInfo(){
+  const t = state.sel;
+  document.getElementById('chordName').textContent = t ? triName(t) : '—';
+  document.getElementById('chordNotes').textContent = t
+    ? triNotes(t).join(' – ') + (t.type === 'major' ? '  (major 3rd + minor 3rd)' : '  (minor 3rd + major 3rd)') + '  ·  ' + numeral(t) + ' in ' + SHARP[state.key]
+    : '';
+  document.getElementById('trailCount').textContent = state.trail.length;
+}
+
+function updateButtons(){
+  for (const op of ['P','L','R']){
+    const b = document.getElementById('b' + op);
+    if (!state.sel){ b.disabled = true; b.querySelector('small').textContent = ''; continue; }
+    const n = neighbor(state.sel, op);
+    b.disabled = false;
+    b.querySelector('small').textContent = '→ ' + triName(n);
+  }
+}
+
+// ---------- Actions ----------
+function select(t, {play = true, record = true} = {}){
+  state.sel = t;
+  if (record){
+    const last = state.trail[state.trail.length - 1];
+    if (!same(last, t)) state.trail.push(t);
+    if (state.trail.length > 40) state.trail.shift();
+  }
+  if (play) playTriad(t);
+  updateInfo();
+  render();
+}
+
+function move(op){
+  if (!state.sel) return;
+  const n = neighbor(state.sel, op);
+  state.vi = n.i; state.vj = n.j;   // recentre on the new triad
+  select(n);
+}
+
+function pan(di, dj){ state.vi += di; state.vj += dj; render(); }
+
+function centre(){
+  if (!state.sel) return;
+  state.vi = state.sel.i; state.vj = state.sel.j;
+  render();
+}
+
+function playTrail(){
+  state.trail.forEach((t, n) => setTimeout(() => playTriad(t), n * 850));
+}
+
+// ---------- Events ----------
+document.getElementById('lattice').addEventListener('click', e => {
+  const target = e.target.closest('[data-kind]');
+  if (!target){ state.pcHi = null; render(); return; }
+  const i = +target.getAttribute('data-i'), j = +target.getAttribute('data-j');
+  if (target.getAttribute('data-kind') === 'tri'){
+    select({i, j, type: target.getAttribute('data-type')});
+  } else {
+    const p = pc(i, j);
+    state.pcHi = state.pcHi === p ? null : p;
+    tone(60 + p, 0, 1.4, 0.2);
+    document.getElementById('noteInfo').textContent =
+      `${noteName(p)} · pitch class ${p} · fifths ${i}, thirds ${j}`;
+    render();
+  }
+});
+
+document.getElementById('bP').onclick = () => move('P');
+document.getElementById('bL').onclick = () => move('L');
+document.getElementById('bR').onclick = () => move('R');
+const STEPS = {
+  R:  {di: 1, dj: 0,  name:'Right (→)',      desc:'perfect fifth up (+7 semitones)'},
+  L:  {di:-1, dj: 0,  name:'Left (←)',       desc:'perfect fifth down (−7 semitones)'},
+  UR: {di: 0, dj: 1,  name:'Up-right (↗)',   desc:'major third up (+4 semitones)'},
+  DL: {di: 0, dj:-1,  name:'Down-left (↙)',  desc:'major third down (−4 semitones)'},
+  DR: {di: 1, dj:-1,  name:'Down-right (↘)', desc:'minor third up (+3 semitones)'},
+  UL: {di:-1, dj: 1,  name:'Up-left (↖)',    desc:'minor third down (−3 semitones)'}
+};
+function step(key){
+  if (!state.sel) return;
+  const s = STEPS[key];
+  const n = {i: state.sel.i + s.di, j: state.sel.j + s.dj, type: state.sel.type};
+  state.vi = n.i; state.vj = n.j;
+  select(n);
+  document.getElementById('stepInfo').textContent =
+    `${s.name}: ${s.desc}. Now on ${triName(n)}.`;
+}
+document.getElementById('stepR').onclick  = () => step('R');
+document.getElementById('stepL').onclick  = () => step('L');
+document.getElementById('stepUR').onclick = () => step('UR');
+document.getElementById('stepDL').onclick = () => step('DL');
+document.getElementById('stepDR').onclick = () => step('DR');
+document.getElementById('stepUL').onclick = () => step('UL');
+document.getElementById('center').onclick = centre;
+document.getElementById('playTrail').onclick = playTrail;
+document.getElementById('clearTrail').onclick = () => {
+  state.trail = [];
+  state.sel = null;
+  state.pcHi = null;
+  document.getElementById('noteInfo').textContent = 'None yet.';
+  updateInfo(); render();
+};
+document.getElementById('flats').onchange = e => {
+  state.flats = e.target.checked;
+  updateInfo(); render();
+};
+document.getElementById('audio').onchange = e => { state.audio = e.target.checked; };
+state.showTrail = true;
+document.getElementById('trailOn').onchange = e => { state.showTrail = e.target.checked; render(); };
+
+state.key = 0;
+state.romanOn = true;
+const keySel = document.getElementById('keySel');
+keySel.replaceChildren(...SHARP.map((n, k) => {
+  const o = document.createElement('option');
+  o.value = k; o.textContent = n;
+  return o;
+}));
+keySel.onchange = e => { state.key = +e.target.value; updateInfo(); render(); };
+document.getElementById('romanOn').onchange = e => { state.romanOn = e.target.checked; render(); };
+
+window.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (e.key === 'Escape'){ state.pcHi = null; render(); }
+  else if (k === 'p' || k === 'l' || k === 'r'){ move(k.toUpperCase()); }
+  else if (k === ' '){ e.preventDefault(); if (state.sel) playTriad(state.sel, true); }
+  else if (e.key === 'ArrowLeft'){ e.preventDefault(); pan(-1, 0); }
+  else if (e.key === 'ArrowRight'){ e.preventDefault(); pan(1, 0); }
+  else if (e.key === 'ArrowUp'){ e.preventDefault(); pan(0, 1); }
+  else if (e.key === 'ArrowDown'){ e.preventDefault(); pan(0, -1); }
+});
+
+// ---------- Init ----------
+state.trail = [state.sel];
+updateInfo();
+render();
+</script>
+</body>
+</html>
